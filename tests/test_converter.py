@@ -123,6 +123,15 @@ class ConverterTests(unittest.TestCase):
             path.touch(mode=0o755)
             self.assertEqual(md2pdf.executable("pandoc"), path)
 
+    def test_locked_pdf_is_preserved(self):
+        self.pdf.write_bytes(b"previous")
+        staged = self.work / "staged.pdf"
+        staged.write_bytes(b"replacement")
+        with patch.object(Path, "replace", side_effect=PermissionError("locked")):
+            with self.assertRaisesRegex(PermissionError, "Close it"):
+                md2pdf.publish(staged, self.pdf, force=True)
+        self.assertEqual(self.pdf.read_bytes(), b"previous")
+
     def test_failed_compilation_preserves_previous_pair(self):
         self.tex.write_text("previous TeX")
         self.pdf.write_bytes(b"previous PDF")

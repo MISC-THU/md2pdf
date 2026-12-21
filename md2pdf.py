@@ -84,7 +84,12 @@ def compile_pdf(engine: Path, build: Path, cwd: Path) -> None:
 
 def publish(staged: Path, target: Path, force: bool) -> None:
     if force:
-        staged.replace(target)
+        try:
+            staged.replace(target)
+        except PermissionError as exc:
+            raise PermissionError(
+                f"Cannot replace {target}. Close it in other apps or choose a writable folder."
+            ) from exc
     elif os.name == "nt":
         # Windows rename is exclusive even on volumes without hard links.
         staged.rename(target)
@@ -99,7 +104,7 @@ def publish(staged: Path, target: Path, force: bool) -> None:
                     shutil.copyfileobj(src, dst)
                     dst.flush()
                 except OSError:
-                    if target.stat().st_ino == os.fstat(dst.fileno()).st_ino:
+                    if os.path.samestat(target.stat(), os.fstat(dst.fileno())):
                         target.unlink()
                     raise
 
@@ -153,7 +158,7 @@ def convert(args: argparse.Namespace) -> None:
 def main() -> int:
     if sys.platform == "win32":
         for stream in (sys.stdout, sys.stderr):
-            if stream and not stream.isatty():
+            if stream and hasattr(stream, "reconfigure"):
                 stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path, metavar="INPUT.md")
