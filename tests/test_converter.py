@@ -110,10 +110,26 @@ class ConverterTests(unittest.TestCase):
             self.assertIn(part, tex)
         self.assertEqual(tex.count(r"\caption{"), 2)
         text = subprocess.check_output(["pdftotext", "-layout", self.pdf, "-"], text=True)
+        self.assertRegex(text, r"1\s*/\s*1\s*$")
         for token in ("Figure 1.", "Figure 2.", "(1)", "(2)", "Velocity (cm/s)"):
             self.assertEqual(text.count(token), 1, token)
         rasters = subprocess.check_output(["pdfimages", "-list", self.pdf], text=True)
         self.assertRegex(rasters, r"image\s+2268\s+748\b")
+
+    def test_pagination_and_repeated_headers(self):
+        rows = [f"| Test-{n:03} | Checked |" for n in range(150)]
+        self.source.write_text("# Samples\n\n| Sample ID | State |\n|---|---|\n"
+                               + "\n".join(rows) + "\n")
+        result = self.cli("--pdf-only")
+        self.assertFalse(self.tex.exists())
+        self.assertNotRegex(result.stderr, r"Overfull|undefined references|Rerun")
+        text = subprocess.check_output(["pdftotext", "-layout", self.pdf, "-"], text=True)
+        pages = text.strip().split("\f")
+        self.assertGreater(len(pages), 1)
+        self.assertEqual(text.count("Test-"), len(rows))
+        for i, page in enumerate(pages, 1):
+            self.assertIn("Sample ID", page)
+            self.assertRegex(page, rf"\b{i}\s*/\s*{len(pages)}\s*$")
 
     def test_invalid_equation_does_not_publish(self):
         self.source.write_text("$$\n" + r"\notAValidFormula{a}" + "\n$$\n")

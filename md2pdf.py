@@ -54,10 +54,11 @@ def compile_pdf(engine: Path, build: Path, cwd: Path) -> None:
         engine, "-no-shell-escape", "-halt-on-error", "-interaction=nonstopmode",
         "-file-line-error", f"-output-directory={build}", build / "document.tex",
     ]
-    for attempt in range(4):
+    run([engine, "-draftmode", *command[1:]], cwd, env)
+    for _ in range(3):
         run(command, cwd, env)
         log = (build / "document.log").read_text(encoding="utf-8", errors="replace")
-        if attempt and not re.search(r"Rerun to get|Rerun LaTeX|Table widths have changed", log):
+        if not re.search(r"Rerun to get|Rerun LaTeX|Table widths have changed", log):
             break
     warnings = ("Overfull ", "LaTeX Warning:", "Package longtable Warning:")
     missing = []
