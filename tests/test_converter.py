@@ -154,11 +154,17 @@ class ConverterTests(unittest.TestCase):
         shutil.copytree(example / "figures", self.work / "figures")
         errors = io.StringIO()
         with patch.object(md2pdf, "run", wraps=md2pdf.run) as run, \
+                patch.object(md2pdf, "single_page_log", wraps=md2pdf.single_page_log) as inspect_log, \
                 patch.object(sys, "argv", ["md2pdf", str(self.source)]), \
                 redirect_stderr(errors), redirect_stdout(io.StringIO()):
             self.assertEqual(md2pdf.main(), 0, errors.getvalue())
         self.assertNotRegex(errors.getvalue(), r"Overfull|Missing character|undefined references|Rerun")
-        self.assertEqual(sum("-no-shell-escape" in call.args[0] for call in run.call_args_list), 1)
+        passes = sum("-no-shell-escape" in call.args[0] for call in run.call_args_list)
+        hints = []
+        for call in inspect_log.call_args_list:
+            hints.extend(line for line in call.args[0].splitlines()
+                         if any(key in line.lower() for key in ("rerun", "undefined", "warning", "changed.", "output written")))
+        self.assertEqual(passes, 1, "\n".join(hints))
         tex = self.tex.read_text(encoding="utf-8")
         for part in (r"\(A=4\)", r"\(\lambda=0.35", r"\begin{aligned}", r"\frac{\ln 2}",
                      r"\tag{1}", r"\tag{2}", "figures/displacement.png", "figures/phase.pdf"):
