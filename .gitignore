@@ -1,4 +1,6 @@
 .tools/
+/build/
+/dist/
 .venv/
 .env*
 *.[mM][dD]

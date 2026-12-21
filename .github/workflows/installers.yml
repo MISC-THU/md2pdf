@@ -1,0 +1,115 @@
+name: Desktop installers
+
+on:
+  push:
+    branches: [packaging/native]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-15, macos-15-intel]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Build and install the Linux package
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y desktop-file-utils poppler-utils xvfb xauth
+          python3 packaging/build.py
+          curl -fLsS --retry 3 https://github.com/jgm/pandoc/releases/download/3.9/pandoc-3.9-1-amd64.deb -o pandoc.deb
+          echo 'f95d6e280da0daec1297bc2608bd537de563eadc31b56088d258532abcd257f4  pandoc.deb' | sha256sum -c -
+          sudo apt-get install -y --no-install-recommends ./pandoc.deb ./dist/*.deb fonts-linuxlibertine fonts-lato
+          xvfb-run -a /usr/bin/python3 install_check.py /usr/bin/md2pdf-gui
+          sudo apt-get remove -y md2pdf-gui
+          test ! -e /usr/bin/md2pdf-gui
+
+      - name: Install Pandoc for testing
+        if: runner.os != 'Linux'
+        run: >-
+          ${{ runner.os == 'Windows' && 'python' || 'python3' }} -m pip install
+          --target .tools --only-binary=:all: --no-deps pypandoc-binary==1.17
+
+      - name: Install TeX Live for testing
+        if: runner.os != 'Linux'
+        uses: r-lib/actions/setup-tinytex@1e03434f9fdf4224c0fdecbfa86c12cc9505979a
+
+      - name: Install TeX packages and fonts
+        if: runner.os != 'Linux'
+        run: |
+          tlmgr update --self
+          tlmgr install collection-luatex unicode-math fontspec lm lm-math dejavu libertine lato titlesec needspace fancyhdr lastpage truncate enumitem fvextra caption booktabs footnotehyper bookmark xurl microtype parskip upquote
+
+      - name: Build the macOS disk image
+        if: runner.os == 'macOS'
+        run: |
+          brew install python@3.14 pygobject3 gtk+3 librsvg poppler
+          "$(brew --prefix)/bin/python3.14" -m venv --system-site-packages .venv
+          .venv/bin/python -m pip install pyinstaller==6.22.3
+          .venv/bin/python packaging/build.py
+
+      - name: Install and test the macOS app
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil verify dist/*.dmg
+          hdiutil attach dist/*.dmg -readonly -nobrowse -mountpoint "$RUNNER_TEMP/disk"
+          ditto "$RUNNER_TEMP/disk/Markdown to PDF.app" "$RUNNER_TEMP/Markdown to PDF.app"
+          hdiutil detach "$RUNNER_TEMP/disk"
+          codesign --verify --deep --strict "$RUNNER_TEMP/Markdown to PDF.app"
+          export PATH="$PWD/.tools/pypandoc/files:$PATH"
+          python3 install_check.py "$RUNNER_TEMP/Markdown to PDF.app/Contents/MacOS/md2pdf"
+
+      - name: Install the Windows build tools
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-python-gobject
+            mingw-w64-ucrt-x86_64-gtk3 mingw-w64-ucrt-x86_64-librsvg
+            mingw-w64-ucrt-x86_64-pyinstaller mingw-w64-ucrt-x86_64-poppler
+
+      - name: Build the Windows setup program
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          python packaging/build.py
+          cygpath -w /ucrt64/bin > poppler-path.txt
+
+      - name: Install and test on Windows outside MSYS2
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = (Get-Item dist/*-setup.exe).FullName
+          $dest = "$env:LOCALAPPDATA\Programs\md2pdf"
+          $process = Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' -PassThru -Wait
+          if ($process.ExitCode) { throw "Setup exited with $($process.ExitCode)" }
+          $env:PATH = "$PWD\.tools\pypandoc\files;$env:PATH"
+          $env:MD2PDF_PDFTOTEXT = Join-Path (Get-Content poppler-path.txt) 'pdftotext.exe'
+          python install_check.py "$dest\md2pdf.exe"
+          if ($LASTEXITCODE) { throw 'Installed app failed' }
+          Start-Process "$dest\unins000.exe" '/VERYSILENT /NORESTART' -Wait
+          if (Test-Path "$dest\md2pdf.exe") { throw 'Uninstall failed' }
+
+      - name: Upload tested installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: md2pdf-${{ matrix.os }}
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            dist/*.deb
+            dist/*.dmg
+            dist/*-setup.exe

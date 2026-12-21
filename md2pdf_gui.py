@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Desktop interface for md2pdf."""
 
+from argparse import Namespace
 from pathlib import Path
 import sys
+from threading import Thread
+
+import md2pdf
 
 import gi
 
@@ -210,17 +214,14 @@ class Converter(Gtk.Window):
         folder = self.destination
         pdf = folder / self.source.with_suffix(".pdf").name
         outputs = [pdf]
-        cmd = [sys.executable, str(ROOT / "md2pdf.py"), str(self.source),
-               "-o", str(folder), "--paper", self.paper.get_active_id()]
-        if self.keep_tex.get_active():
+        keep_tex = self.keep_tex.get_active()
+        if keep_tex:
             outputs.append(pdf.with_suffix(".tex"))
-        else:
-            cmd.append("--pdf-only")
         existing = [p for p in outputs if p.exists()]
-        if existing:
-            if not self.confirm_replace(existing):
-                return
-            cmd.append("--force")
+        if existing and not self.confirm_replace(existing):
+            return
+        args = Namespace(input=self.source, output_dir=folder, paper=self.paper.get_active_id(),
+                         pdf_only=not keep_tex, tex_only=False, force=bool(existing))
         self.refresh()
         self.busy = True
         self.form.set_sensitive(False)
@@ -228,20 +229,16 @@ class Converter(Gtk.Window):
         self.spinner.show()
         self.spinner.start()
         self.message("Creating PDF…")
-        try:
-            process = Gio.Subprocess.new(cmd, Gio.SubprocessFlags.STDERR_PIPE |
-                                         Gio.SubprocessFlags.STDOUT_SILENCE)
-            process.communicate_utf8_async(None, None, self.finished, pdf)
-        except GLib.Error as exc:
-            self.complete(None, str(exc))
+        Thread(target=self.create_pdf, args=(args, pdf)).start()
 
-    def finished(self, process, result, pdf):
+    def create_pdf(self, args, pdf):
+        warnings = []
         try:
-            _, _, errors = process.communicate_utf8_finish(result)
-            success = process.get_successful() and pdf.is_file()
-            self.complete(pdf if success else None, errors.strip())
-        except GLib.Error as exc:
-            self.complete(None, str(exc))
+            md2pdf.convert(args, warnings.append)
+        except Exception as exc:
+            GLib.idle_add(self.complete, None, str(exc))
+        else:
+            GLib.idle_add(self.complete, pdf, "\n".join(warnings))
 
     def complete(self, pdf, details):
         self.busy = False
@@ -282,9 +279,15 @@ class Converter(Gtk.Window):
 
 
 def main():
+    if sys.platform == "win32" and getattr(sys, "frozen", False):
+        import ctypes
+        ctypes.windll.kernel32.SetDllDirectoryW(None)
     GLib.set_prgname("md2pdf")
     window = Converter()
     window.connect("destroy", Gtk.main_quit)
+    if len(sys.argv) == 3 and sys.argv[1] == "--check-install":
+        from install_check import check_install
+        sys.exit(check_install(window, Path(sys.argv[2])))
     if len(sys.argv) == 2:
         window.select(Path(sys.argv[1]))
     window.show()

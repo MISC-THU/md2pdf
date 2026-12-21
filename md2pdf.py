@@ -2,6 +2,7 @@
 """Convert trusted local Markdown to editable LaTeX and optionally PDF."""
 
 import argparse
+from collections.abc import Callable
 import errno
 import os
 from pathlib import Path
@@ -36,9 +37,14 @@ def executable(name: str) -> Path:
 
 
 def run(command: list[str | Path], cwd: Path, env: dict[str, str] | None = None) -> str:
+    if getattr(sys, "frozen", False):
+        env = (env or os.environ).copy()
+        env["PATH"] = os.pathsep.join([str(Path(command[0]).parent), env.get("PATH", "")])
+        env.pop("DYLD_LIBRARY_PATH", None)
     result = subprocess.run(
         command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+        creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
     )
     if result.returncode:
         tail = "\n".join(result.stdout.splitlines()[-35:])
@@ -71,7 +77,7 @@ def single_page_log(log: str) -> str | None:
     return log
 
 
-def compile_pdf(engine: Path, build: Path, cwd: Path) -> None:
+def compile_pdf(engine: Path, build: Path, cwd: Path, warn: Callable[[str], None]) -> None:
     env = os.environ.copy()
     env["max_print_line"] = "1000"
     local_tex = ROOT / ".tools/luatex/usr/share/texlive/texmf-dist"
@@ -109,7 +115,7 @@ def compile_pdf(engine: Path, build: Path, cwd: Path) -> None:
     missing = []
     for line in dict.fromkeys(log.splitlines()):
         if line.startswith(warnings):
-            print(line, file=sys.stderr)
+            warn(line)
         elif line.startswith("Missing character:"):
             missing.append(line)
     if missing:
@@ -148,7 +154,7 @@ def publish(staged: Path, target: Path, force: bool) -> None:
                     raise
 
 
-def convert(args: argparse.Namespace) -> None:
+def convert(args: argparse.Namespace, warn: Callable[[str], None]) -> list[Path]:
     source = args.input.absolute()
     if not source.is_file():
         raise ValueError(f"Expected an existing input file: {source}")
@@ -185,13 +191,13 @@ def convert(args: argparse.Namespace) -> None:
             "--", source,
         ], source.parent)
         if messages:
-            print(messages.rstrip(), file=sys.stderr)
+            warn(messages.rstrip())
         if engine:
-            compile_pdf(engine, build, source.parent)
+            compile_pdf(engine, build, source.parent, warn)
         for target in targets:
             staged = build / ("document" + target.suffix)
             publish(staged, target, args.force)
-            print(target)
+    return targets
 
 
 def main() -> int:
@@ -210,7 +216,8 @@ def main() -> int:
     mode.add_argument("--pdf-only", action="store_true", help="save only the finished PDF")
     args = parser.parse_args()
     try:
-        convert(args)
+        for target in convert(args, lambda line: print(line, file=sys.stderr)):
+            print(target)
     except (OSError, ValueError, RuntimeError) as error:
         print(f"md2pdf: {error}", file=sys.stderr)
         return 1

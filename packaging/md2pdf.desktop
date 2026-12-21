@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Markdown to PDF
+Comment=Convert Markdown to printable PDF and editable LaTeX
+Exec=md2pdf-gui %f
+Icon=md2pdf
+Terminal=false
+Categories=Office;Publishing;
+MimeType=text/markdown;
+StartupNotify=true
