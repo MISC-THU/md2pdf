@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Convert trusted local Markdown to editable LaTeX and optionally PDF."""
+
+import argparse
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+
+ROOT = Path(__file__).resolve().parent
+READER = (
+    "markdown+pipe_tables+task_lists+lists_without_preceding_blankline"
+    "+tex_math_single_backslash-raw_html-raw_tex"
+    "+smart+autolink_bare_uris-subscript-superscript-yaml_metadata_block-pandoc_title_block"
+)
+
+
+def executable(name: str) -> Path:
+    bundled = ROOT / ".tools/pypandoc/files/pandoc"
+    if name == "pandoc" and bundled.is_file() and os.access(bundled, os.X_OK):
+        return bundled
+    found = shutil.which(name)
+    if not found:
+        raise RuntimeError(f"Install {name} and make it available on PATH.")
+    return Path(found).absolute()
+
+
+def run(command: list[str | Path], cwd: Path, env: dict[str, str] | None = None) -> str:
+    result = subprocess.run(
+        command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+    )
+    if result.returncode:
+        tail = "\n".join(result.stdout.splitlines()[-35:])
+        raise RuntimeError(f"{command[0]} failed (exit {result.returncode})\n{tail}")
+    return result.stdout
+
+
+def compile_pdf(engine: Path, build: Path, cwd: Path) -> None:
+    env = os.environ.copy()
+    env["max_print_line"] = "1000"
+    local_tex = ROOT / ".tools/luatex/usr/share/texlive/texmf-dist"
+    if local_tex.is_dir():
+        cache = ROOT / ".tools/tex-cache"
+        cache.mkdir(exist_ok=True)
+        env["TEXMFCACHE"] = str(cache)
+        previous = env.get("TEXMFHOME")
+        env["TEXMFHOME"] = str(local_tex) + (os.pathsep + previous if previous else "")
+    command = [
+        engine, "-no-shell-escape", "-halt-on-error", "-interaction=nonstopmode",
+        "-file-line-error", f"-output-directory={build}", build / "document.tex",
+    ]
+    for attempt in range(4):
+        run(command, cwd, env)
+        log = (build / "document.log").read_text(encoding="utf-8", errors="replace")
+        if attempt and not re.search(r"Rerun to get|Rerun LaTeX|Table widths have changed", log):
+            break
+    warnings = ("Overfull ", "LaTeX Warning:", "Package longtable Warning:")
+    missing = []
+    for line in dict.fromkeys(log.splitlines()):
+        if line.startswith(warnings):
+            print(line, file=sys.stderr)
+        elif line.startswith("Missing character:"):
+            missing.append(line)
+    if missing:
+        raise RuntimeError(
+            "The selected fonts lack required characters. Choose fonts that cover them.\n"
+            + "\n".join(missing[:5])
+        )
+    if not (build / "document.pdf").is_file():
+        raise RuntimeError("LuaLaTeX produced no pages. Check that the input has visible content.")
+
+
+def convert(args: argparse.Namespace) -> None:
+    source = args.input.absolute()
+    if not source.is_file():
+        raise ValueError(f"Expected an existing input file: {source}")
+    output = args.output_dir.absolute() if args.output_dir else source.parent
+    suffixes = [".tex", ".pdf"]
+    if args.tex_only:
+        suffixes = [".tex"]
+    elif args.pdf_only:
+        suffixes = [".pdf"]
+    targets = [output / source.with_suffix(ext).name for ext in suffixes]
+    for target in targets:
+        if target.resolve() == ROOT / "print.tex":
+            raise ValueError("This output would replace the template. Use -o DIR.")
+        if target.is_symlink() or (target.exists() and (
+            not target.is_file() or target.samefile(source) or target.stat().st_nlink > 1
+        )):
+            raise ValueError(f"Unsafe output path: {target}")
+        if target.exists() and not args.force:
+            raise ValueError(f"Output exists: {target}. Use --force to replace it.")
+
+    pandoc = executable("pandoc")
+    engine = None if args.tex_only else executable("lualatex")
+    output.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=output, prefix=".md2pdf-") as directory:
+        build = Path(directory)
+        messages = run([
+            pandoc, f"--from={READER}", "--to=latex", "--standalone",
+            "--syntax-highlighting=none", "--wrap=none", "--top-level-division=section",
+            f"--lua-filter={ROOT / 'review.lua'}",
+            f"--include-in-header={ROOT / 'print.tex'}",
+            "-V", f"papersize:{args.paper}", "-V", "fontsize:11pt",
+            "-V", "geometry:margin=23mm", "-V", "links-as-notes",
+            "--output", build / "document.tex",
+            "--", source,
+        ], source.parent)
+        if messages:
+            print(messages.rstrip(), file=sys.stderr)
+        if engine:
+            compile_pdf(engine, build, source.parent)
+        for target in targets:
+            staged = build / ("document" + target.suffix)
+            if args.force:
+                staged.replace(target)
+            else:
+                os.link(staged, target)
+            print(target)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("input", type=Path, metavar="INPUT.md")
+    parser.add_argument("-o", "--output-dir", type=Path, metavar="DIR",
+                        help="write outputs here (default: beside input)")
+    parser.add_argument("--paper", choices=("a4", "letter"), default="a4")
+    parser.add_argument("--force", action="store_true", help="replace existing output files")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--tex-only", action="store_true", help="skip PDF compilation")
+    mode.add_argument("--pdf-only", action="store_true", help="save only the finished PDF")
+    args = parser.parse_args()
+    try:
+        convert(args)
+    except (OSError, ValueError, RuntimeError) as error:
+        print(f"md2pdf: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
