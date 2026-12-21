@@ -1,7 +1,6 @@
 """Stage the private Pandoc and TeX Live trees inside an installer."""
 
 import hashlib
-import os
 from pathlib import Path
 import platform
 import shutil

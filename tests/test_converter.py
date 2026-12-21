@@ -4,6 +4,7 @@ import base64
 from contextlib import redirect_stderr, redirect_stdout
 import errno
 import io
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -124,6 +125,34 @@ class ConverterTests(unittest.TestCase):
             path.parent.mkdir(parents=True)
             path.touch(mode=0o755)
             self.assertEqual(md2pdf.executable("pandoc"), path)
+
+    def test_installed_tools_are_private_and_do_not_fall_back_to_path(self):
+        package = self.work / "runtime"
+        suffix = ".exe" if sys.platform == "win32" else ""
+        with patch.object(md2pdf, "runtime", return_value=package), \
+                patch.object(shutil, "which", side_effect=AssertionError("Searched PATH")):
+            for name, folder in [("pandoc", package), ("lualatex", package / "texlive/bin/native")]:
+                folder.mkdir(parents=True, exist_ok=True)
+                tool = folder / (name + suffix)
+                with self.assertRaisesRegex(RuntimeError, "Reinstall"):
+                    md2pdf.executable(name)
+                tool.touch(mode=0o755)
+                self.assertEqual(md2pdf.executable(name), tool)
+
+    def test_bundled_tex_uses_user_cache_and_ignores_other_tex_trees(self):
+        package = self.work / "read only runtime"
+        cache = self.work / "user"
+        env = {"XDG_CACHE_HOME": str(cache), "LOCALAPPDATA": str(cache), "TEXMFCNF": "wrong",
+               "TEXMF": "wrong", "TEXINPUTS": "wrong", "LUAINPUTS": "wrong"}
+        with patch.dict(os.environ, env), patch.object(Path, "home", return_value=cache):
+            settings = md2pdf.tex_environment(package)
+            self.assertEqual(settings["TEXMFCNF"], (package / "texlive/texmf-dist/web2c").as_posix())
+            self.assertTrue(Path(settings["TEXMFCACHE"]).is_relative_to(cache))
+            self.assertTrue(Path(settings["TEXMFCACHE"]).is_dir())
+            self.assertFalse(package.exists())
+            for key in ("TEXMF", "TEXINPUTS", "LUAINPUTS"):
+                self.assertNotIn(key, settings)
+            self.assertEqual(os.environ["TEXMFCNF"], "wrong")
 
     def test_locked_pdf_is_preserved(self):
         self.pdf.write_bytes(b"previous")

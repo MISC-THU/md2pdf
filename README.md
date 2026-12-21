@@ -8,23 +8,24 @@ Turn Markdown into a printable PDF and editable LaTeX on your computer. The desk
 
 ## Install the desktop app
 
-Download the package for your system from [GitHub Releases](https://github.com/MISC-THU/md2pdf/releases/latest). The Windows and Mac builds include Python and GTK. All versions use [Pandoc](https://pandoc.org/installing.html) 3.9 or later and LuaLaTeX. Keep a default PDF viewer installed for automatic opening.
+Download **one installer** from [GitHub Releases](https://github.com/MISC-THU/md2pdf/releases/latest). Each desktop installer includes **Pandoc 3.9 and a compact TeX Live 2026 distribution** with LuaLaTeX, packages and fonts for the supplied template. Once installed, the app converts documents offline. Set a default PDF viewer for automatic opening.
 
 | System | Installer | How to install |
 | --- | --- | --- |
-| Ubuntu or Debian with Python 3.10+ | `md2pdf-gui_1.0.0_all.deb` | Use the APT commands below. Launch **Markdown to PDF** from the applications menu. |
-| Windows x64 | `md2pdf-1.0.0-windows-x64-setup.exe` | Install Pandoc and [TeX Live](https://tug.org/texlive/windows.html) with the full scheme. Run Setup, then open **Markdown to PDF** from Start. |
-| macOS, Apple Silicon | `md2pdf-1.0.0-macos-arm64.dmg` | Install Pandoc and [MacTeX](https://tug.org/mactex/). Open the disk image and drag **Markdown to PDF** to Applications. |
-| macOS, Intel | `md2pdf-1.0.0-macos-x86_64.dmg` | Follow the same Mac steps using the Intel disk image. |
+| Ubuntu or Debian, x64 | `md2pdf-gui_1.1.0_amd64.deb` | Use APT below, then open **Markdown to PDF** from the applications menu. |
+| Ubuntu or Debian, ARM64 | `md2pdf-gui_1.1.0_arm64.deb` | Use APT with the ARM64 filename. |
+| Windows x64 | `md2pdf-1.1.0-windows-x64-setup.exe` | Run Setup and open **Markdown to PDF** from Start. |
+| macOS, Apple Silicon | `md2pdf-1.1.0-macos-arm64.dmg` | Open the disk image and drag **Markdown to PDF** to Applications. |
+| macOS, Intel | `md2pdf-1.1.0-macos-x86_64.dmg` | Follow the same Mac steps with the Intel disk image. |
 
-On Ubuntu or Debian, download the [Pandoc 3.9 Debian package](https://github.com/jgm/pandoc/releases/tag/3.9) for your processor. Run these commands in the folder holding both downloads. APT installs GTK, TeX Live and the fonts. Replace `amd64` with `arm64` on ARM machines.
+Windows and macOS include Python and GTK. On Ubuntu or Debian, run these commands in the download folder. Use `dpkg --print-architecture` to check whether to replace `amd64` with `arm64`. APT may need internet access to install Python 3.10+, PyGObject, GTK 3, librsvg, libgmp, libnuma and zlib.
 
 ```bash
 sudo apt update
-sudo apt install ./pandoc-3.9-1-amd64.deb ./md2pdf-gui_1.0.0_all.deb
+sudo apt install ./md2pdf-gui_1.1.0_amd64.deb
 ```
 
-If you already have Pandoc 3.9 or later installed through APT, install just `./md2pdf-gui_1.0.0_all.deb`. On Windows and macOS, open a new terminal and check `pandoc --version` and `lualatex --version` if the converter cannot find either tool.
+The app keeps its tools private and leaves existing Pandoc and TeX installations in place. The first PDF can take longer while LuaLaTeX creates your font cache. To compile exported LaTeX independently or use additional packages, use your own TeX installation.
 
 The Windows installer is unsigned. The Mac apps are ad hoc signed and have no Apple notarization. Your system may block them. See [Apple’s guidance on downloaded apps](https://support.apple.com/en-us/102445). Each release includes `SHA256SUMS.txt` for checking downloads.
 
@@ -160,8 +161,10 @@ On headless Ubuntu, install `xvfb` and `xauth` and prefix the test command with 
 
 ## Build the installers
 
-Use a clean checkout on the target operating system. The [installer workflow](.github/workflows/installers.yml) lists the build dependencies and runs `python packaging/build.py`. Packages appear in `dist/`. Each job installs its package and launches the GUI from a temporary folder. The test checks the sample PDF and editable LaTeX, substituting a recording function for the external viewer.
+Use a clean checkout on the target operating system. Follow the [installer workflow](.github/workflows/installers.yml) to prepare a fresh TinyTeX tree, install the template packages and build the LuaLaTeX format. Run `python packaging/build.py` with the build dependencies for your platform. The build downloads and verifies the Pandoc archive, copies the TeX files and creates the installer in `dist/`.
+
+Each job installs its package and launches the GUI with an empty tool search path. The test checks that both tools come from the app, converts the example and checks the numbered equations and figures in the PDF and the editable LaTeX. It records the viewer request without launching an external viewer.
 
 ## License
 
-[MIT + NO CLAUDE, MITNC-1.0](LICENSE) · [License template](https://github.com/the-shop/mitnc)
+md2pdf uses [MIT + NO CLAUDE, MITNC-1.0](LICENSE) ([license template](https://github.com/the-shop/mitnc)). Bundled third-party programs, libraries, packages and fonts retain their own licenses. See `runtime/README.md2pdf` in the installed app and the source archives on the [release page](https://github.com/MISC-THU/md2pdf/releases).
