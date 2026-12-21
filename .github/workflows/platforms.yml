@@ -57,16 +57,26 @@ jobs:
             mingw-w64-ucrt-x86_64-gtk3 mingw-w64-ucrt-x86_64-librsvg
             mingw-w64-ucrt-x86_64-poppler
 
-      - name: Run desktop and CLI tests
-        shell: ${{ matrix.os == 'windows-latest' && 'msys2 {0}' || 'bash' }}
+      - name: Run desktop and CLI tests on Linux and macOS
+        if: runner.os != 'Windows'
+        shell: bash
         run: |
           set -eu
           case "$RUNNER_OS" in
             Linux) cmd=(xvfb-run -a /usr/bin/python3) ;;
             macOS) cmd=("$(brew --prefix)/bin/python3") ;;
-            Windows) cmd=(/ucrt64/bin/python) ;;
           esac
           "${cmd[@]}" -c 'from md2pdf_gui import Gtk; assert Gtk.init_check()[0], "No GUI display"'
           "${cmd[@]}" -c 'from md2pdf import executable; import subprocess; subprocess.run([executable("pandoc"), "--version"], check=True)'
           lualatex --version
           "${cmd[@]}" -m unittest discover -s tests -v
+
+      - name: Run desktop and CLI tests on Windows
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          set -eu
+          python -c 'from md2pdf_gui import Gtk; assert Gtk.init_check()[0], "No GUI display"'
+          python -c 'from md2pdf import executable; import subprocess; subprocess.run([executable("pandoc"), "--version"], check=True)'
+          lualatex --version
+          python -m unittest discover -s tests -v
