@@ -1,0 +1,72 @@
+name: Platform checks
+
+on:
+  push:
+    branches: [main, ci/platform-checks]
+    paths-ignore: ['README.md', 'LICENSE', 'examples/desktop.png']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Install Pandoc
+        run: >-
+          ${{ runner.os == 'Windows' && 'python' || 'python3' }} -m pip install
+          --target .tools --only-binary=:all: --no-deps pypandoc-binary==1.17
+
+      - name: Install TeX Live
+        uses: r-lib/actions/setup-tinytex@1e03434f9fdf4224c0fdecbfa86c12cc9505979a
+
+      - name: Install TeX packages and fonts
+        run: |
+          tlmgr update --self
+          tlmgr install collection-luatex unicode-math fontspec lm lm-math dejavu libertine lato titlesec needspace fancyhdr lastpage truncate enumitem fvextra caption booktabs footnotehyper bookmark xurl microtype parskip upquote
+
+      - name: Install Linux desktop and test tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-gi gir1.2-gtk-3.0 librsvg2-common poppler-utils xvfb xauth
+
+      - name: Install macOS desktop and test tools
+        if: runner.os == 'macOS'
+        run: brew install python pygobject3 gtk+3 librsvg poppler
+
+      - name: Install Windows desktop and test tools
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-python-gobject
+            mingw-w64-ucrt-x86_64-gtk3 mingw-w64-ucrt-x86_64-librsvg
+            mingw-w64-ucrt-x86_64-poppler
+
+      - name: Run desktop and CLI tests
+        shell: ${{ runner.os == 'Windows' && 'msys2 {0}' || 'bash' }}
+        run: |
+          set -eu
+          case "$RUNNER_OS" in
+            Linux) cmd=(xvfb-run -a /usr/bin/python3) ;;
+            macOS) cmd=("$(brew --prefix)/bin/python3") ;;
+            Windows) cmd=(/ucrt64/bin/python) ;;
+          esac
+          "${cmd[@]}" -c 'from md2pdf_gui import Gtk; assert Gtk.init_check()[0], "No GUI display"'
+          "${cmd[@]}" -c 'from md2pdf import executable; import subprocess; subprocess.run([executable("pandoc"), "--version"], check=True)'
+          lualatex --version
+          "${cmd[@]}" -m unittest discover -s tests -v
