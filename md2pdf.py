@@ -51,9 +51,11 @@ def single_page_candidate(tex: Path) -> bool:
     if tex.stat().st_size > 16 * 1024:
         return False
     preamble, _, body = tex.read_text(encoding="utf-8").partition(r"\begin{document}")
-    return bool(body and r"\pageref*{LastPage}" in preamble and not re.search(
+    if not body or body.count("\n\n") > 48 or r"\pageref*{LastPage}" not in preamble:
+        return False
+    return not re.search(
         r"\\(?:begin\{longtable\}|[a-z@]*(?:ref|cite)|hyperlink|tableofcontents)", body, re.I
-    ))
+    )
 
 
 def single_page_log(log: str) -> str | None:
@@ -87,7 +89,12 @@ def compile_pdf(engine: Path, build: Path, cwd: Path) -> None:
     log = None
     if single_page_candidate(build / "document.tex"):
         # Seed only this temporary build. LuaLaTeX writes the actual total for later passes.
-        (build / "document.aux").write_text("\\newlabel{LastPage}{{}{1}{}{page.1}{}}\n", encoding="ascii")
+        (build / "document.aux").write_text(
+            "\\newlabel{LastPage}{{}{1}{}{page.1}{}}\n"
+            "\\gdef\\lastpage@lastpage{1}\n"
+            "\\gdef\\lastpage@lastpageHy{1}\n",
+            encoding="ascii",
+        )
         run(command, cwd, env)
         log = single_page_log(logfile.read_text(encoding="utf-8", errors="replace"))
     else:

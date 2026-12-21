@@ -178,7 +178,7 @@ class ConverterTests(unittest.TestCase):
         self.assertRegex(rasters, r"image\s+2268\s+748\b")
 
     def test_short_source_spanning_multiple_pages_gets_correct_totals(self):
-        self.source.write_text("# Readings\n\n" + "A short paragraph.\n\n" * 95)
+        self.source.write_text("# Readings\n\n" + "A short line.  \n" * 95)
         self.cli("--pdf-only")
         text = subprocess.check_output(["pdftotext", "-layout", self.pdf, "-"], encoding="utf-8")
         pages = text.strip().split("\f")
@@ -188,7 +188,7 @@ class ConverterTests(unittest.TestCase):
 
     def test_references_tables_and_rerun_requests_keep_extra_passes(self):
         preamble = r"\pageref*{LastPage}\begin{document}"
-        for body in (r"\eqref{x}", r"\hyperref[sec]{link}", r"\begin{longtable}"):
+        for body in (r"\eqref{x}", r"\hyperref[sec]{link}", r"\begin{longtable}", "Item.\n\n" * 95):
             self.tex.write_text(preamble + body)
             self.assertFalse(md2pdf.single_page_candidate(self.tex))
         one_page = "Output written on document.pdf (1 page, 1234 bytes).\n"
