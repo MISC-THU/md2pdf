@@ -20,7 +20,8 @@ class DesktopTests(unittest.TestCase):
         self.source = Path(temp.name) / "my report.MD"
         shutil.copyfile(Path(__file__).with_name("workshop.md"), self.source)
 
-    def test_file_selection_and_cancel_replace(self):
+    @patch("md2pdf_gui.Gio.AppInfo.launch_default_for_uri")
+    def test_file_selection_and_cancel_replace(self, launch):
         app = self.window
         self.assertFalse(app.convert.get_sensitive())
         app.select(self.source)
@@ -33,10 +34,12 @@ class DesktopTests(unittest.TestCase):
             app.convert.clicked()
             confirm.assert_called_once_with([tex])
         self.assertFalse(app.busy)
+        launch.assert_not_called()
         self.assertEqual(tex.read_text(), "draft")
         self.assertFalse(self.source.with_suffix(".pdf").exists())
 
-    def test_pdf_only_in_another_folder(self):
+    @patch("md2pdf_gui.Gio.AppInfo.launch_default_for_uri")
+    def test_pdf_only_in_another_folder(self, launch):
         app = self.window
         app.destination = self.source.parent / "printed"
         app.destination.mkdir()
@@ -66,5 +69,36 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(app.pdf, app.destination / "my report.pdf")
         self.assertTrue(app.pdf.read_bytes().startswith(b"%PDF-"))
         self.assertEqual(tex.read_text(), "keep")
+        launch.assert_called_once_with(app.pdf.as_uri(), None)
+        launch.reset_mock()
+        app.open_pdf.clicked()
+        launch.assert_called_once_with(app.pdf.as_uri(), None)
         app.paper.set_active_id("letter")
         self.assertFalse(app.open_pdf.get_visible())
+
+    @patch("md2pdf_gui.Gio.AppInfo.launch_default_for_uri")
+    def test_failure_never_opens_previous_pdf(self, launch):
+        app = self.window
+        app.pdf = self.source.with_suffix(".pdf")
+        with patch.object(app, "show_details"):
+            app.complete(None, "Failed to convert")
+        launch.assert_not_called()
+        self.assertFalse(app.open_pdf.get_visible())
+
+    @patch("md2pdf_gui.Gio.AppInfo.launch_default_for_uri")
+    def test_opens_even_with_warnings(self, launch):
+        pdf = self.source.with_suffix(".pdf")
+        with patch.object(self.window, "show_details") as details:
+            self.window.complete(pdf, "Layout warning")
+        launch.assert_called_once_with(pdf.as_uri(), None)
+        details.assert_called_once_with("PDF saved with warnings", "Layout warning")
+
+    @patch("md2pdf_gui.Gio.AppInfo.launch_default_for_uri")
+    def test_viewer_failure_allows_retry(self, launch):
+        pdf = self.source.with_suffix(".pdf")
+        launch.side_effect = GLib.Error("No PDF viewer")
+        with patch.object(self.window, "show_details") as details:
+            self.window.complete(pdf, "")
+        self.assertIn(str(pdf), details.call_args.args[1])
+        self.assertEqual(self.window.pdf, pdf)
+        self.assertTrue(self.window.open_pdf.get_visible())

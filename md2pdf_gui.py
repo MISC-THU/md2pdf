@@ -68,7 +68,7 @@ class Converter(Gtk.Window):
         panel.add(body)
 
         header = row(body)
-        header.add(Gtk.Image.new_from_pixbuf(self.get_icon().scale_simple(46, 46, 2)))
+        header.add(Gtk.Image.new_from_pixbuf(self.get_icon()))
         title = label("Markdown to PDF")
         title.set_name("title")
         header.add(title)
@@ -253,6 +253,8 @@ class Converter(Gtk.Window):
         self.pdf = pdf
         self.open_pdf.set_visible(bool(pdf))
         self.message("PDF saved." if pdf else "Conversion failed.", not pdf)
+        if pdf:
+            self.open_result()
         if details:
             self.show_details("PDF saved with warnings" if pdf else "Conversion failed", details)
 
@@ -273,7 +275,7 @@ class Converter(Gtk.Window):
             try:
                 Gio.AppInfo.launch_default_for_uri(self.pdf.as_uri(), None)
             except GLib.Error as exc:
-                self.show_details("Could not open the PDF", str(exc))
+                self.show_details("Could not open the PDF", f"{self.pdf}\n\n{exc}")
 
     def on_close(self, *_):
         if self.busy:

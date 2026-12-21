@@ -26,7 +26,7 @@ python3 md2pdf_gui.py
 1. Choose a Markdown file or drop it onto the window.
 2. Keep the default folder beside the source or choose another with **Browse**.
 3. Select A4 or US Letter. Check **Also save LaTeX** if you want editable source.
-4. Click **Convert to PDF**, then **Open PDF** to review or print.
+4. Click **Convert to PDF**. The finished PDF opens automatically in your default viewer. Use **Open PDF** to reopen it.
 
 The app asks before replacing files. Use [the sample document](examples/oscillator.md) to try both a PNG plot and a vector PDF plot.
 

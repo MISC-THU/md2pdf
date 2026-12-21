@@ -1,8 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <rect width="64" height="64" rx="15" fill="#116963"/>
-  <path d="M17 11h20l11 11v27a4 4 0 0 1-4 4H17a4 4 0 0 1-4-4V15a4 4 0 0 1 4-4" fill="#fff"/>
-  <path d="M36 11v9a3 3 0 0 0 3 3h9" fill="#9cdad0"/>
-  <path d="M21 41V28l6 7 6-7v13" fill="none" stroke="#116963" stroke-width="3.6" stroke-linejoin="round"/>
-  <circle cx="47" cy="45" r="13" fill="#163847"/>
-  <path d="M47 38v13m-5-5 5 5 5-5" stroke="white" stroke-linecap="round" stroke-linejoin="round" stroke-width="3" fill="none"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="58" height="58">
+  <title>Markdown to PDF</title>
+  <path fill="#116963" d="M5 0h21l10 10v16H25a7 7 0 0 0-7 7v5H5a5 5 0 0 1-5-5V5a5 5 0 0 1 5-5Z"/>
+  <path fill="#83d6c3" d="M26 0v7a3 3 0 0 0 3 3h7Z"/>
+  <path fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round"
+        d="M6 24V13l5.5 7 5.5-7v11m5-11h3a5.5 5.5 0 0 1 0 11h-3Z"/>
+  <path fill="none" stroke="#193b4c" stroke-width="4" stroke-linecap="round"
+        stroke-linejoin="round" d="M42 8h4a8 8 0 0 1 8 8v7m-6-6 6 6 6-6"/>
+  <path fill="#cb3c37" d="M26 29h28l10 10v20a5 5 0 0 1-5 5H26a5 5 0 0 1-5-5V34a5 5 0 0 1 5-5Z"/>
+  <path fill="#ffb3a5" d="M54 29v7a3 3 0 0 0 3 3h7Z"/>
+  <path fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round"
+        d="M28 56V43h5a3.5 3.5 0 0 1 0 7h-5m13-7h3a6 6 0 0 1 0 12h-3Zm13 13V43h7m-7 6h6"/>
 </svg>
