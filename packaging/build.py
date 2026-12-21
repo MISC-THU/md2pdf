@@ -1,6 +1,7 @@
 """Build the native installer from a clean checkout on its target OS."""
 
 from pathlib import Path
+import json
 import os
 import platform
 import shutil
@@ -64,7 +65,11 @@ Description: Markdown to PDF desktop converter
 
 
 def icon(windows):
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
     from gi.repository import GdkPixbuf
+    small = GdkPixbuf.Pixbuf.new_from_file(str(ROOT / "md2pdf.svg"))
+    small.savev(str(BUILD / "md2pdf.png"), "png", [], [])
     sizes = (16, 32, 48, 64, 128, 256) if windows else (16, 32, 64, 128, 256, 512, 1024)
     pages = []
     for size in sizes:
@@ -96,6 +101,15 @@ def notices(windows):
                 shutil.copytree(folder, dest / folder.name)
         packages = subprocess.check_output(["pacman", "-Q"], text=True)
         link = "https://packages.msys2.org/"
+    elif (Path(sys.prefix) / "conda-meta").is_dir():
+        packages = ""
+        for path in sorted((Path(sys.prefix) / "conda-meta").glob("*.json")):
+            meta = json.loads(path.read_text())
+            packages += f"{meta['name']} {meta['version']} {meta.get('license', '')}\n"
+            licenses = Path(meta["link"]["source"]) / "info/licenses"
+            if licenses.is_dir():
+                shutil.copytree(licenses, dest / meta["name"])
+        link = "https://github.com/conda-forge"
     else:
         prefix = Path(subprocess.check_output(["brew", "--prefix"], text=True).strip())
         names = ["gtk+3", "pygobject3", "librsvg", "python"]
@@ -120,15 +134,18 @@ def desktop(windows):
 Install these separately before converting. On macOS, use MacTeX.
 Setup instructions and source: https://github.com/MISC-THU/md2pdf
 """)
-    cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir", "--windowed",
+    cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir",
            "--name", "md2pdf", "--icon", artwork, "--specpath", BUILD,
+           "--add-data", f"{BUILD / 'md2pdf.png'}:.",
            "--exclude-module", "tkinter", "--exclude-module", "matplotlib",
            "--add-data", f"{notices(windows)}:notices"]
     for asset in [*ASSETS, requirements.name]:
         source = requirements if asset == requirements.name else ROOT / asset
         cmd.extend(["--add-data", f"{source}:."])
-    if not windows:
-        cmd.extend(["--osx-bundle-identifier", "org.misc-thu.md2pdf"])
+    if windows:
+        cmd.extend(["--console", "--hide-console", "hide-early"])
+    else:
+        cmd.extend(["--windowed", "--osx-bundle-identifier", "org.misc-thu.md2pdf"])
     run(*cmd, ROOT / "md2pdf_gui.py")
     if windows:
         compiler = Path(os.environ["ProgramFiles(x86)"]) / "Inno Setup 6/ISCC.exe"

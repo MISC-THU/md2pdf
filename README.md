@@ -6,18 +6,42 @@ Turn Markdown into a printable PDF and editable LaTeX on your computer. The desk
 
 ![Markdown to PDF desktop window](examples/desktop.png)
 
-## Desktop app
+## Install the desktop app
 
-[Install for Linux](#linux-ubuntu) · [Install for Windows](#windows-x64) · [Install for macOS](#macos)
+Download the package for your system from [GitHub Releases](https://github.com/MISC-THU/md2pdf/releases/latest). The Windows and Mac builds include Python and GTK. All versions use [Pandoc](https://pandoc.org/installing.html) 3.9 or later and LuaLaTeX. Keep a default PDF viewer installed for automatic opening.
 
-1. Launch the app using the command for your system below.
+| System | Installer | How to install |
+| --- | --- | --- |
+| Ubuntu or Debian with Python 3.10+ | `md2pdf-gui_1.0.0_all.deb` | Use the APT commands below. Launch **Markdown to PDF** from the applications menu. |
+| Windows x64 | `md2pdf-1.0.0-windows-x64-setup.exe` | Install Pandoc and [TeX Live](https://tug.org/texlive/windows.html) with the full scheme. Run Setup, then open **Markdown to PDF** from Start. |
+| macOS, Apple Silicon | `md2pdf-1.0.0-macos-arm64.dmg` | Install Pandoc and [MacTeX](https://tug.org/mactex/). Open the disk image and drag **Markdown to PDF** to Applications. |
+| macOS, Intel | `md2pdf-1.0.0-macos-x86_64.dmg` | Follow the same Mac steps using the Intel disk image. |
+
+On Ubuntu or Debian, download the [Pandoc 3.9 Debian package](https://github.com/jgm/pandoc/releases/tag/3.9) for your processor. Run these commands in the folder holding both downloads. APT installs GTK, TeX Live and the fonts. Replace `amd64` with `arm64` on ARM machines.
+
+```bash
+sudo apt update
+sudo apt install ./pandoc-3.9-1-amd64.deb ./md2pdf-gui_1.0.0_all.deb
+```
+
+If you already have Pandoc 3.9 or later installed through APT, install just `./md2pdf-gui_1.0.0_all.deb`. On Windows and macOS, open a new terminal and check `pandoc --version` and `lualatex --version` if the converter cannot find either tool.
+
+The Windows installer is unsigned. The Mac apps are ad hoc signed and have no Apple notarization. Your system may block them. See [Apple’s guidance on downloaded apps](https://support.apple.com/en-us/102445). Each release includes `SHA256SUMS.txt` for checking downloads.
+
+To uninstall, run `sudo apt remove md2pdf-gui` on Debian or Ubuntu, use **Installed apps** on Windows, or move **Markdown to PDF** from Applications to the Trash on macOS.
+
+## Convert a document
+
+1. Open **Markdown to PDF**.
 2. Choose a Markdown file or drop it onto the window. Try [the sample document](examples/oscillator.md) with equations, a PNG plot and a vector PDF plot.
 3. **Save to** resets to the Markdown file’s folder each time you select a file. Use **Browse** for a different folder. Select A4 or US Letter and check **Also save LaTeX** if you want editable source.
 4. Click **Convert to PDF**. The PDF opens automatically in your default viewer. **Open PDF** stays available to reopen it or retry if the viewer fails to start.
 
 The app asks before replacing files. If a viewer locks a PDF, close it before converting again or choose another output folder.
 
-## Requirements
+## Run from source
+
+For the command line, development or a manual desktop install, follow the instructions for [Linux](#linux-ubuntu), [Windows](#windows-x64) or [macOS](#macos).
 
 | Feature | What to install |
 | --- | --- |
@@ -133,6 +157,10 @@ For tests only, install Poppler (`pdfinfo`, `pdftotext` and `pdfimages`). Use th
 | macOS | `brew install poppler` | `"$(brew --prefix)/bin/python3" -m unittest discover -s tests -v` |
 
 On headless Ubuntu, install `xvfb` and `xauth` and prefix the test command with `xvfb-run -a`. NumPy and Matplotlib are only needed to regenerate the included plots with `python3 examples/plot.py`.
+
+## Build the installers
+
+Use a clean checkout on the target operating system. The [installer workflow](.github/workflows/installers.yml) lists the build dependencies and runs `python packaging/build.py`. Packages appear in `dist/`. Each job installs its package and launches the GUI from a temporary folder. The test checks the sample PDF and editable LaTeX, substituting a recording function for the external viewer.
 
 ## License
 

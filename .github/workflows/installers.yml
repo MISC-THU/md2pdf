@@ -50,13 +50,29 @@ jobs:
           tlmgr update --self
           tlmgr install collection-luatex unicode-math fontspec lm lm-math dejavu libertine lato titlesec needspace fancyhdr lastpage truncate enumitem fvextra caption booktabs footnotehyper bookmark xurl microtype parskip upquote
 
-      - name: Build the macOS disk image
-        if: runner.os == 'macOS'
+      - name: Build the Apple Silicon disk image
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
         run: |
           brew install python@3.14 pygobject3 gtk+3 librsvg poppler
           "$(brew --prefix)/bin/python3.14" -m venv --system-site-packages .venv
           .venv/bin/python -m pip install pyinstaller==6.22.3
           .venv/bin/python packaging/build.py
+
+      - name: Install prebuilt Intel Mac dependencies
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        uses: mamba-org/setup-micromamba@add3a49764cedee8ee24e82dfde87f5bc2914462
+        with:
+          environment-name: desktop
+          create-args: >-
+            -c conda-forge python=3.12 pip gtk3 pygobject librsvg adwaita-icon-theme poppler
+
+      - name: Build the Intel disk image
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        shell: micromamba-shell {0}
+        run: |
+          python -m pip install pyinstaller==6.22.3
+          python packaging/build.py
+          echo "MD2PDF_PDFTOTEXT=$(command -v pdftotext)" >> "$GITHUB_ENV"
 
       - name: Install and test the macOS app
         if: runner.os == 'macOS'

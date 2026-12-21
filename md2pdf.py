@@ -41,11 +41,19 @@ def run(command: list[str | Path], cwd: Path, env: dict[str, str] | None = None)
         env = (env or os.environ).copy()
         env["PATH"] = os.pathsep.join([str(Path(command[0]).parent), env.get("PATH", "")])
         env.pop("DYLD_LIBRARY_PATH", None)
-    result = subprocess.run(
-        command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
-        creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
-    )
+    bundled_windows = sys.platform == "win32" and getattr(sys, "frozen", False)
+    if bundled_windows:
+        import ctypes
+        ctypes.windll.kernel32.SetDllDirectoryW(None)
+    try:
+        result = subprocess.run(
+            command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+        )
+    finally:
+        if bundled_windows:
+            ctypes.windll.kernel32.SetDllDirectoryW(sys._MEIPASS)
     if result.returncode:
         tail = "\n".join(result.stdout.splitlines()[-35:])
         raise RuntimeError(f"{command[0]} failed (exit {result.returncode})\n{tail}")

@@ -56,7 +56,8 @@ class Converter(Gtk.Window):
     def __init__(self):
         super().__init__(title="Markdown to PDF")
         self.set_default_size(554, -1)
-        self.set_icon_from_file(str(ROOT / "md2pdf.svg"))
+        icon = "md2pdf.png" if getattr(sys, "frozen", False) else "md2pdf.svg"
+        self.set_icon_from_file(str(ROOT / icon))
         self.connect("delete-event", self.on_close)
         self.source = self.destination = self.pdf = None
         self.busy = False
@@ -279,9 +280,6 @@ class Converter(Gtk.Window):
 
 
 def main():
-    if sys.platform == "win32" and getattr(sys, "frozen", False):
-        import ctypes
-        ctypes.windll.kernel32.SetDllDirectoryW(None)
     GLib.set_prgname("md2pdf")
     window = Converter()
     window.connect("destroy", Gtk.main_quit)
