@@ -9,10 +9,12 @@ import struct
 import subprocess
 import sys
 
+from runtime import bundle
+
 ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "build"
 DIST = ROOT / "dist"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 ASSETS = ("print.tex", "review.lua", "md2pdf.svg", "LICENSE")
 RUNTIME = ("md2pdf_gui.py", "md2pdf.py", "install_check.py", *ASSETS)
 
@@ -31,13 +33,15 @@ def linux():
     pkg = BUILD / "deb"
     if pkg.exists():
         shutil.rmtree(pkg)
-    app = pkg / "usr/share/md2pdf"
+    arch = subprocess.check_output(["dpkg", "--print-architecture"], text=True).strip()
+    app = pkg / "usr/lib/md2pdf"
     app.mkdir(parents=True)
     for name in RUNTIME:
         shutil.copyfile(ROOT / name, app / name)
+    bundle(app / "runtime", VERSION)
     write(pkg / "usr/bin/md2pdf-gui", """
 #!/bin/sh
-exec /usr/bin/python3 -Es /usr/share/md2pdf/md2pdf_gui.py "$@"
+exec /usr/bin/python3 -Es /usr/lib/md2pdf/md2pdf_gui.py "$@"
 """, 0o755)
     for script, path in (("packaging/md2pdf.desktop", "applications/md2pdf.desktop"),
                          ("md2pdf.svg", "icons/hicolor/scalable/apps/md2pdf.svg"),
@@ -48,20 +52,17 @@ exec /usr/bin/python3 -Es /usr/share/md2pdf/md2pdf_gui.py "$@"
     write(pkg / "DEBIAN/control", f"""
 Package: md2pdf-gui
 Version: {VERSION}
-Architecture: all
+Architecture: {arch}
 Section: text
 Priority: optional
 Maintainer: MISC-THU <88756991+MISC-THU@users.noreply.github.com>
 Homepage: https://github.com/MISC-THU/md2pdf
-Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-3.0, librsvg2-common,
- pandoc (>= 3.9), texlive-luatex, texlive-latex-recommended, texlive-latex-extra,
- texlive-fonts-recommended, lmodern, fonts-dejavu
-Recommends: fonts-linuxlibertine, fonts-lato
+Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-3.0, librsvg2-common, libgmp10, libnuma1, zlib1g
 Description: Markdown to PDF desktop converter
  Convert Markdown, equations and figures to printable PDF and editable LaTeX.
 """)
     run("desktop-file-validate", pkg / "usr/share/applications/md2pdf.desktop")
-    run("dpkg-deb", "--build", "--root-owner-group", pkg, DIST / f"md2pdf-gui_{VERSION}_all.deb")
+    run("dpkg-deb", "--build", "--root-owner-group", pkg, DIST / f"md2pdf-gui_{VERSION}_{arch}.deb")
 
 
 def icon(windows):
@@ -138,8 +139,8 @@ Build environment (includes build-only dependencies)
 def desktop(windows):
     artwork = icon(windows)
     requirements = BUILD / "requirements.txt"
-    write(requirements, """Markdown to PDF uses Pandoc 3.9 or later and LuaLaTeX from TeX Live.
-Install these separately before converting. On macOS, use MacTeX.
+    write(requirements, """Markdown to PDF includes Pandoc 3.9 and a compact TeX Live 2026 installation.
+No separate Pandoc or TeX installation is needed. The first conversion builds a local font cache.
 Setup instructions and source: https://github.com/MISC-THU/md2pdf
 """)
     cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir",
@@ -156,6 +157,7 @@ Setup instructions and source: https://github.com/MISC-THU/md2pdf
         cmd.extend(["--windowed", "--osx-bundle-identifier", "org.misc-thu.md2pdf"])
     run(*cmd, ROOT / "md2pdf_gui.py")
     if windows:
+        bundle(DIST / "md2pdf/runtime", VERSION)
         compiler = Path(os.environ["ProgramFiles(x86)"]) / "Inno Setup 6/ISCC.exe"
         run(shutil.which("ISCC") or compiler, f"/DVersion={VERSION}", ROOT / "packaging/windows.iss")
     else:
@@ -163,6 +165,7 @@ Setup instructions and source: https://github.com/MISC-THU/md2pdf
         image.mkdir()
         app = image / "Markdown to PDF.app"
         (DIST / "md2pdf.app").rename(app)
+        bundle(app / "Contents/Resources/runtime", VERSION)
         run("plutil", "-replace", "CFBundleShortVersionString", "-string", VERSION, app / "Contents/Info.plist")
         run("codesign", "--force", "--sign", "-", app)
         run("codesign", "--verify", "--deep", "--strict", app)

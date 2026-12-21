@@ -21,7 +21,23 @@ READER = (
 )
 
 
+def runtime() -> Path:
+    if getattr(sys, "frozen", False):
+        location = Path(sys.executable).parent
+        if sys.platform == "darwin":
+            location = location.parent / "Resources"
+        return location / "runtime"
+    return ROOT / "runtime"
+
+
 def executable(name: str) -> Path:
+    package = runtime()
+    if package.is_dir() or getattr(sys, "frozen", False):
+        folder = package if name == "pandoc" else package / "texlive/bin/native"
+        binary = folder / (name + ".exe" if sys.platform == "win32" else name)
+        if binary.is_file() and os.access(binary, os.X_OK):
+            return binary
+        raise RuntimeError(f"The installed copy of {name} is missing. Reinstall Markdown to PDF.")
     bundled = ROOT / ".tools/pypandoc/files" / ("pandoc.exe" if sys.platform == "win32" else "pandoc")
     if name == "pandoc" and bundled.is_file() and os.access(bundled, os.X_OK):
         return bundled
@@ -34,6 +50,32 @@ def executable(name: str) -> Path:
     if not found:
         raise RuntimeError(f"Install {name} and make it available on PATH.")
     return Path(found).absolute()
+
+
+def tex_environment(package: Path) -> dict[str, str]:
+    if sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local"))
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library/Caches"
+    else:
+        base = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
+    cache = base / "md2pdf" / "texlive-2026"
+    cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tree = package / "texlive"
+    env = {key: value for key, value in os.environ.items()
+           if not key.upper().startswith(("TEX", "LUAINPUTS", "LUAOTFLOAD", "KPSE", "OSFONTDIR"))}
+    env.update(
+        TEXMFROOT=tree.as_posix(),
+        TEXMFCNF=(tree / "texmf-dist/web2c").as_posix(),
+        TEXMFDIST=(tree / "texmf-dist").as_posix(),
+        TEXMFSYSVAR=(tree / "texmf-var").as_posix(),
+        TEXMFSYSCONFIG=(tree / "texmf-config").as_posix(),
+        TEXMFHOME=(cache / "home").as_posix(),
+        TEXMFCONFIG=(cache / "config").as_posix(),
+        TEXMFVAR=cache.as_posix(),
+        TEXMFCACHE=cache.as_posix(),
+    )
+    return env
 
 
 def run(command: list[str | Path], cwd: Path, env: dict[str, str] | None = None) -> str:
@@ -89,10 +131,11 @@ def compile_pdf(engine: Path, build: Path, cwd: Path, warn: Callable[[str], None
     if sys.platform == "win32":
         # Expand Windows short names before TeX interprets a tilde as a command.
         build = build.resolve()
-    env = os.environ.copy()
+    package = runtime()
+    env = tex_environment(package) if package.is_dir() else os.environ.copy()
     env["max_print_line"] = "1000"
     local_tex = ROOT / ".tools/luatex/usr/share/texlive/texmf-dist"
-    if local_tex.is_dir():
+    if not package.is_dir() and local_tex.is_dir():
         cache = ROOT / ".tools/tex-cache"
         cache.mkdir(exist_ok=True)
         env["TEXMFCACHE"] = str(cache)

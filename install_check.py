@@ -10,6 +10,11 @@ import tempfile
 
 def check_install(window, source):
     from gi.repository import GLib, Gtk
+    import md2pdf
+
+    for name in ("pandoc", "lualatex"):
+        if not md2pdf.executable(name).resolve().is_relative_to(md2pdf.runtime().resolve()):
+            raise RuntimeError(f"{name} is outside the installed runtime")
 
     opened = []
     errors = []
@@ -43,7 +48,10 @@ def exercise(launcher):
         source = Path(tmp) / "Damped oscillator.md"
         shutil.copyfile(examples / "oscillator.md", source)
         shutil.copytree(examples / "figures", source.parent / "figures")
-        result = subprocess.run([launcher, "--check-install", source], cwd=tmp, timeout=210)
+        empty = Path(tmp) / "empty-bin"
+        empty.mkdir()
+        env = dict(os.environ, PATH=str(empty), TEXMFCNF=str(empty), TEXINPUTS=str(empty))
+        result = subprocess.run([launcher, "--check-install", source], cwd=tmp, env=env, timeout=210)
         if result.returncode:
             raise RuntimeError(f"Installed app failed with exit code {result.returncode}")
         tool = os.environ.get("MD2PDF_PDFTOTEXT", "pdftotext")
@@ -53,7 +61,7 @@ def exercise(launcher):
             raise RuntimeError("Expected figures and numbered equations in the PDF")
         if r"\begin{aligned}" not in source.with_suffix(".tex").read_text(encoding="utf-8"):
             raise RuntimeError("Expected editable math in the LaTeX output")
-        print("Installed GUI converted the sample and requested PDF opening.")
+        print("Bundled tools converted the sample with an empty search path and requested PDF opening.")
 
 
 if __name__ == "__main__":
