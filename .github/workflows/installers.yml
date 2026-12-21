@@ -74,6 +74,9 @@ jobs:
           set -e
           command -v g-ir-compiler
           python -m pip install pyinstaller==6.22.3 resvg-py==0.5.0
+          export DYLD_LIBRARY_PATH="$CONDA_PREFIX/lib"
+          export XDG_DATA_DIRS="$CONDA_PREFIX/share"
+          export GI_TYPELIB_PATH="$CONDA_PREFIX/lib/girepository-1.0"
           python packaging/build.py
           echo "MD2PDF_PDFTOTEXT=$(command -v pdftotext)" >> "$GITHUB_ENV"
 
