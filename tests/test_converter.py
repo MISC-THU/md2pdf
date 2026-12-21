@@ -1,7 +1,9 @@
 """End-to-end CLI checks. All inputs are synthetic and all outputs temporary."""
 
 import base64
+from contextlib import redirect_stderr, redirect_stdout
 import errno
+import io
 from pathlib import Path
 import shutil
 import subprocess
@@ -150,8 +152,13 @@ class ConverterTests(unittest.TestCase):
         example = SCRIPT.parent / "examples"
         shutil.copyfile(example / "oscillator.md", self.source)
         shutil.copytree(example / "figures", self.work / "figures")
-        p = self.cli()
-        self.assertNotRegex(p.stderr, r"Overfull|Missing character|undefined references")
+        errors = io.StringIO()
+        with patch.object(md2pdf, "run", wraps=md2pdf.run) as run, \
+                patch.object(sys, "argv", ["md2pdf", str(self.source)]), \
+                redirect_stderr(errors), redirect_stdout(io.StringIO()):
+            self.assertEqual(md2pdf.main(), 0, errors.getvalue())
+        self.assertNotRegex(errors.getvalue(), r"Overfull|Missing character|undefined references|Rerun")
+        self.assertEqual(sum("-no-shell-escape" in call.args[0] for call in run.call_args_list), 1)
         tex = self.tex.read_text(encoding="utf-8")
         for part in (r"\(A=4\)", r"\(\lambda=0.35", r"\begin{aligned}", r"\frac{\ln 2}",
                      r"\tag{1}", r"\tag{2}", "figures/displacement.png", "figures/phase.pdf"):
@@ -163,6 +170,26 @@ class ConverterTests(unittest.TestCase):
             self.assertEqual(text.count(token), 1, token)
         rasters = subprocess.check_output(["pdfimages", "-list", self.pdf], text=True)
         self.assertRegex(rasters, r"image\s+2268\s+748\b")
+
+    def test_short_source_spanning_multiple_pages_gets_correct_totals(self):
+        self.source.write_text("# Readings\n\n" + "A short paragraph.\n\n" * 95)
+        self.cli("--pdf-only")
+        text = subprocess.check_output(["pdftotext", "-layout", self.pdf, "-"], encoding="utf-8")
+        pages = text.strip().split("\f")
+        self.assertGreater(len(pages), 1)
+        for i, page in enumerate(pages, 1):
+            self.assertRegex(page, rf"\b{i}\s*/\s*{len(pages)}\s*$")
+
+    def test_references_tables_and_rerun_requests_keep_extra_passes(self):
+        preamble = r"\pageref*{LastPage}\begin{document}"
+        for body in (r"\eqref{x}", r"\hyperref[sec]{link}", r"\begin{longtable}"):
+            self.tex.write_text(preamble + body)
+            self.assertFalse(md2pdf.single_page_candidate(self.tex))
+        one_page = "Output written on document.pdf (1 page, 1234 bytes).\n"
+        for warning in ("LaTeX Warning: There were undefined references.",
+                        "Rerun to get outlines right.", "Table widths have changed."):
+            self.assertIsNone(md2pdf.single_page_log(one_page + warning))
+        self.assertIsNone(md2pdf.single_page_log("No page count"))
 
     def test_pagination_and_repeated_headers(self):
         rows = [f"| Test-{n:03} | Checked |" for n in range(150)]

@@ -12,7 +12,7 @@ Turn Markdown into a printable PDF and editable LaTeX on your computer. The desk
 
 1. Launch the app using the command for your system below.
 2. Choose a Markdown file or drop it onto the window. Try [the sample document](examples/oscillator.md) with equations, a PNG plot and a vector PDF plot.
-3. Save beside the source or use **Browse** to choose another folder. Select A4 or US Letter and check **Also save LaTeX** if you want editable source.
+3. **Save to** resets to the Markdown file’s folder each time you select a file. Use **Browse** for a different folder. Select A4 or US Letter and check **Also save LaTeX** if you want editable source.
 4. Click **Convert to PDF**. The PDF opens automatically in your default viewer. **Open PDF** stays available to reopen it or retry if the viewer fails to start.
 
 The app asks before replacing files. If a viewer locks a PDF, close it before converting again or choose another output folder.
@@ -99,6 +99,8 @@ tlmgr install collection-luatex unicode-math fontspec lm lm-math dejavu libertin
 ```
 
 The template uses Linux Libertine O and Lato, with DejaVu Serif and Sans as fallbacks. DejaVu Sans supplies symbols and DejaVu Sans Mono supplies code. The first PDF can take longer while LuaLaTeX builds its font cache.
+
+For short documents, md2pdf can finish in one LuaLaTeX pass when the log confirms a single page and no unresolved references. Longer documents, tables and cross-references still use additional passes to settle layout and page totals. Each conversion starts in a fresh temporary folder.
 
 ## Command line
 

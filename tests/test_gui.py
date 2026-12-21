@@ -24,8 +24,10 @@ class DesktopTests(unittest.TestCase):
     def test_file_selection_and_cancel_replace(self, launch):
         app = self.window
         self.assertFalse(app.convert.get_sensitive())
+        self.assertFalse(app.browse.get_sensitive())
         app.select(self.source)
         self.assertTrue(app.convert.get_sensitive())
+        self.assertTrue(app.browse.get_sensitive())
         self.assertEqual(app.path.get_text(), str(self.source.parent))
         app.keep_tex.set_active(True)
         tex = self.source.with_suffix(".tex")
@@ -38,12 +40,31 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(tex.read_text(), "draft")
         self.assertFalse(self.source.with_suffix(".pdf").exists())
 
+    def test_new_source_resets_output_folder(self):
+        app = self.window
+        app.select(self.source)
+        app.destination = self.source.parent / "printed"
+        app.refresh()
+        another = self.source.parent / "other folder" / "report.md"
+        another.parent.mkdir()
+        shutil.copyfile(self.source, another)
+        app.select(another)
+        self.assertEqual(app.destination, another.parent)
+        self.assertEqual(app.path.get_text(), str(another.parent))
+        self.assertEqual(app.path.get_tooltip_text(), str(another.parent))
+        existing = another.with_suffix(".pdf")
+        existing.write_bytes(b"previous")
+        with patch.object(app, "confirm_replace", return_value=False) as confirm:
+            app.convert.clicked()
+            confirm.assert_called_once_with([existing])
+
     @patch("md2pdf_gui.Gio.AppInfo.launch_default_for_uri")
     def test_pdf_only_in_another_folder(self, launch):
         app = self.window
+        app.select(self.source)
         app.destination = self.source.parent / "printed"
         app.destination.mkdir()
-        app.select(self.source)
+        app.refresh()
         tex = app.destination / "my report.tex"
         tex.write_text("keep")
         with patch.object(app, "show_details") as details, patch.object(

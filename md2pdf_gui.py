@@ -145,11 +145,10 @@ class Converter(Gtk.Window):
         self.open_pdf.hide()
         self.spinner.hide()
         self.convert.set_sensitive(self.source is not None)
-        folder = self.destination or (self.source and self.source.parent)
-        if folder:
-            self.path.set_text(str(folder))
-            self.path.set_tooltip_text(str(folder))
+        self.browse.set_sensitive(self.source is not None)
         if self.source:
+            self.path.set_text(str(self.destination))
+            self.path.set_tooltip_text(str(self.destination))
             self.message("Ready to convert.")
 
     def select(self, source):
@@ -157,6 +156,7 @@ class Converter(Gtk.Window):
             self.message("Choose an existing Markdown file.", True)
             return
         self.source = source.absolute()
+        self.destination = self.source.parent
         self.name.set_text(self.source.name)
         self.pick.set_tooltip_text(str(self.source))
         self.icon.set_from_icon_name("text-x-generic-symbolic", Gtk.IconSize.LARGE_TOOLBAR)
@@ -188,9 +188,7 @@ class Converter(Gtk.Window):
     def choose_folder(self, *_):
         dialog = Gtk.FileChooserNative.new("Save files in", self,
             Gtk.FileChooserAction.SELECT_FOLDER, "Select folder", "Cancel")
-        folder = self.destination or (self.source and self.source.parent)
-        if folder:
-            dialog.set_current_folder(str(folder))
+        dialog.set_current_folder(str(self.destination))
         if dialog.run() == Gtk.ResponseType.ACCEPT:
             self.destination = Path(dialog.get_filename())
             self.refresh()
@@ -209,7 +207,7 @@ class Converter(Gtk.Window):
     def start(self, *_):
         if self.busy or not self.source:
             return
-        folder = self.destination or self.source.parent
+        folder = self.destination
         pdf = folder / self.source.with_suffix(".pdf").name
         outputs = [pdf]
         cmd = [sys.executable, str(ROOT / "md2pdf.py"), str(self.source),

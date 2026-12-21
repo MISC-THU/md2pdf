@@ -46,6 +46,29 @@ def run(command: list[str | Path], cwd: Path, env: dict[str, str] | None = None)
     return result.stdout
 
 
+def single_page_candidate(tex: Path) -> bool:
+    # Keep draft mode for long documents, tables and cross-references.
+    if tex.stat().st_size > 16 * 1024:
+        return False
+    preamble, _, body = tex.read_text(encoding="utf-8").partition(r"\begin{document}")
+    return bool(body and r"\pageref*{LastPage}" in preamble and not re.search(
+        r"\\(?:begin\{longtable\}|[a-z@]*(?:ref|cite)|hyperlink|tableofcontents)", body, re.I
+    ))
+
+
+def single_page_log(log: str) -> str | None:
+    if not re.search(r"^Output written on .+ \(1 page, \d+ bytes\)\.", log, re.M):
+        return None
+    # New section labels alone trigger this notice even when nothing refers to them.
+    log = log.replace(
+        "LaTeX Warning: Label(s) may have changed. Rerun to get cross-references right.", ""
+    )
+    if re.search(r"^(?!Package: ).*(?:\brerun\b|undefined (?:references?|citations?)|Table widths have changed)",
+                 log, re.I | re.M):
+        return None
+    return log
+
+
 def compile_pdf(engine: Path, build: Path, cwd: Path) -> None:
     env = os.environ.copy()
     env["max_print_line"] = "1000"
@@ -60,12 +83,21 @@ def compile_pdf(engine: Path, build: Path, cwd: Path) -> None:
         engine, "-no-shell-escape", "-halt-on-error", "-interaction=nonstopmode",
         "-file-line-error", f"-output-directory={build.as_posix()}", (build / "document.tex").as_posix(),
     ]
-    run([engine, "-draftmode", *command[1:]], cwd, env)
-    for _ in range(3):
+    logfile = build / "document.log"
+    log = None
+    if single_page_candidate(build / "document.tex"):
+        # Seed only this temporary build. LuaLaTeX writes the actual total for later passes.
+        (build / "document.aux").write_text("\\newlabel{LastPage}{{}{1}{}{page.1}{}}\n", encoding="ascii")
         run(command, cwd, env)
-        log = (build / "document.log").read_text(encoding="utf-8", errors="replace")
-        if not re.search(r"Rerun to get|Rerun LaTeX|Table widths have changed", log):
-            break
+        log = single_page_log(logfile.read_text(encoding="utf-8", errors="replace"))
+    else:
+        run([engine, "-draftmode", *command[1:]], cwd, env)
+    if log is None:
+        for _ in range(3):
+            run(command, cwd, env)
+            log = logfile.read_text(encoding="utf-8", errors="replace")
+            if not re.search(r"Rerun to get|Rerun LaTeX|Table widths have changed", log):
+                break
     warnings = ("Overfull ", "LaTeX Warning:", "Package longtable Warning:")
     missing = []
     for line in dict.fromkeys(log.splitlines()):
