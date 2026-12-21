@@ -64,13 +64,15 @@ jobs:
         with:
           environment-name: desktop
           create-args: >-
-            -c conda-forge python=3.12 pip gtk3 pygobject librsvg adwaita-icon-theme poppler
+            -c conda-forge python=3.12 pip gtk3 pygobject glib gobject-introspection
+            librsvg adwaita-icon-theme poppler
 
       - name: Build the Intel disk image
         if: runner.os == 'macOS' && runner.arch == 'X64'
         shell: micromamba-shell {0}
         run: |
           set -e
+          command -v g-ir-compiler
           python -m pip install pyinstaller==6.22.3 resvg-py==0.5.0
           python packaging/build.py
           echo "MD2PDF_PDFTOTEXT=$(command -v pdftotext)" >> "$GITHUB_ENV"
