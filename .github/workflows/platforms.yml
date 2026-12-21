@@ -58,7 +58,7 @@ jobs:
             mingw-w64-ucrt-x86_64-poppler
 
       - name: Run desktop and CLI tests
-        shell: ${{ runner.os == 'Windows' && 'msys2 {0}' || 'bash' }}
+        shell: ${{ matrix.os == 'windows-latest' && 'msys2 {0}' || 'bash' }}
         run: |
           set -eu
           case "$RUNNER_OS" in
