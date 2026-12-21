@@ -2,6 +2,7 @@
 """Convert trusted local Markdown to editable LaTeX and optionally PDF."""
 
 import argparse
+import errno
 import os
 from pathlib import Path
 import re
@@ -20,10 +21,15 @@ READER = (
 
 
 def executable(name: str) -> Path:
-    bundled = ROOT / ".tools/pypandoc/files/pandoc"
+    bundled = ROOT / ".tools/pypandoc/files" / ("pandoc.exe" if sys.platform == "win32" else "pandoc")
     if name == "pandoc" and bundled.is_file() and os.access(bundled, os.X_OK):
         return bundled
     found = shutil.which(name)
+    if not found and sys.platform == "darwin":
+        for directory in ("/Library/TeX/texbin", "/opt/homebrew/bin", "/usr/local/bin"):
+            found = shutil.which(name, path=directory)
+            if found:
+                break
     if not found:
         raise RuntimeError(f"Install {name} and make it available on PATH.")
     return Path(found).absolute()
@@ -52,7 +58,7 @@ def compile_pdf(engine: Path, build: Path, cwd: Path) -> None:
         env["TEXMFHOME"] = str(local_tex) + (os.pathsep + previous if previous else "")
     command = [
         engine, "-no-shell-escape", "-halt-on-error", "-interaction=nonstopmode",
-        "-file-line-error", f"-output-directory={build}", build / "document.tex",
+        "-file-line-error", f"-output-directory={build.as_posix()}", (build / "document.tex").as_posix(),
     ]
     run([engine, "-draftmode", *command[1:]], cwd, env)
     for _ in range(3):
@@ -74,6 +80,33 @@ def compile_pdf(engine: Path, build: Path, cwd: Path) -> None:
         )
     if not (build / "document.pdf").is_file():
         raise RuntimeError("LuaLaTeX produced no pages. Check that the input has visible content.")
+
+
+def publish(staged: Path, target: Path, force: bool) -> None:
+    if force:
+        try:
+            staged.replace(target)
+        except PermissionError as exc:
+            raise PermissionError(
+                f"Cannot replace {target}. Close it in other apps or choose a writable folder."
+            ) from exc
+    elif os.name == "nt":
+        # Windows rename is exclusive even on volumes without hard links.
+        staged.rename(target)
+    else:
+        try:
+            os.link(staged, target)
+        except OSError as exc:
+            if exc.errno not in (errno.EPERM, errno.ENOTSUP, errno.ENOSYS, errno.EXDEV):
+                raise
+            with staged.open("rb") as src, target.open("xb") as dst:
+                try:
+                    shutil.copyfileobj(src, dst)
+                    dst.flush()
+                except OSError:
+                    if os.path.samestat(target.stat(), os.fstat(dst.fileno())):
+                        target.unlink()
+                    raise
 
 
 def convert(args: argparse.Namespace) -> None:
@@ -118,14 +151,15 @@ def convert(args: argparse.Namespace) -> None:
             compile_pdf(engine, build, source.parent)
         for target in targets:
             staged = build / ("document" + target.suffix)
-            if args.force:
-                staged.replace(target)
-            else:
-                os.link(staged, target)
+            publish(staged, target, args.force)
             print(target)
 
 
 def main() -> int:
+    if sys.platform == "win32":
+        for stream in (sys.stdout, sys.stderr):
+            if stream and hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path, metavar="INPUT.md")
     parser.add_argument("-o", "--output-dir", type=Path, metavar="DIR",

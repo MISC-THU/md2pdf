@@ -1,34 +1,104 @@
 # md2pdf
 
-Turn Markdown into a printable PDF on your computer. The desktop app and command line use Pandoc and LuaLaTeX to render equations, figures, tables, code, links and checklists.
+[![Platform checks](https://github.com/MISC-THU/md2pdf/actions/workflows/platforms.yml/badge.svg?branch=main)](https://github.com/MISC-THU/md2pdf/actions/workflows/platforms.yml)
+
+Turn Markdown into a printable PDF and editable LaTeX on your computer. The desktop app and command line support equations, figures, tables, code, links and checklists.
 
 ![Markdown to PDF desktop window](examples/desktop.png)
 
-## Setup on Ubuntu
-
-Use Python 3.10 or later. Run the following from the project directory. The desktop app uses GTK 3. The command line works without GTK.
-
-```bash
-sudo apt install python3-gi gir1.2-gtk-3.0 librsvg2-common python3-pip \
-  texlive-luatex texlive-latex-extra texlive-fonts-recommended \
-  fonts-linuxlibertine fonts-lato fonts-dejavu poppler-utils
-python3 -m pip install --target .tools pypandoc-binary==1.17
-```
-
-If you already have Pandoc 3.9 on your path, skip the pip command. The converter checks the local installation first.
-
 ## Desktop app
 
+[Install for Linux](#linux-ubuntu) · [Install for Windows](#windows-x64) · [Install for macOS](#macos)
+
+1. Launch the app using the command for your system below.
+2. Choose a Markdown file or drop it onto the window. Try [the sample document](examples/oscillator.md) with equations, a PNG plot and a vector PDF plot.
+3. Save beside the source or use **Browse** to choose another folder. Select A4 or US Letter and check **Also save LaTeX** if you want editable source.
+4. Click **Convert to PDF**. The PDF opens automatically in your default viewer. **Open PDF** stays available to reopen it or retry if the viewer fails to start.
+
+The app asks before replacing files. If a viewer locks a PDF, close it before converting again or choose another output folder.
+
+## Requirements
+
+| Feature | What to install |
+| --- | --- |
+| Markdown to LaTeX (`--tex-only`) | Python 3.10 or newer and [Pandoc](https://pandoc.org/installing.html) (tested with 3.9). The CLI uses only the Python standard library. |
+| PDF output | Also install LuaLaTeX (`lualatex`) with the TeX packages and fonts below. Full TeX Live or MacTeX includes them. |
+| Desktop app | Also install GTK 3, [PyGObject](https://pygobject.gnome.org/getting_started.html) (`gi`) and librsvg for the icon. Use a graphical session and set a default PDF viewer for automatic opening. |
+
+Run the commands from the project folder. The converter looks for Pandoc under `.tools/pypandoc/files` first, then on `PATH`. If you already have Pandoc 3.9 on `PATH`, skip the Pandoc installation step.
+
+### Linux (Ubuntu)
+
 ```bash
-python3 md2pdf_gui.py
+sudo apt update
+sudo apt install python3 python3-pip
+python3 -m pip install --target .tools --only-binary=:all: --no-deps pypandoc-binary==1.17
 ```
 
-1. Choose a Markdown file or drop it onto the window.
-2. Keep the default folder beside the source or choose another with **Browse**.
-3. Select A4 or US Letter. Check **Also save LaTeX** if you want editable source.
-4. Click **Convert to PDF**. The finished PDF opens automatically in your default viewer. Use **Open PDF** to reopen it.
+For PDF output, install the TeX packages and fonts.
 
-The app asks before replacing files. Use [the sample document](examples/oscillator.md) to try both a PNG plot and a vector PDF plot.
+```bash
+sudo apt install texlive-luatex texlive-latex-recommended texlive-latex-extra \
+  texlive-fonts-recommended lmodern fonts-linuxlibertine fonts-lato fonts-dejavu
+```
+
+For the desktop app, use the system Python so it can find the GTK bindings.
+
+```bash
+sudo apt install python3-gi gir1.2-gtk-3.0 librsvg2-common
+/usr/bin/python3 md2pdf_gui.py
+```
+
+### Windows (x64)
+
+Install Pandoc from PowerShell. For PDF output, install [TeX Live for Windows](https://tug.org/texlive/windows.html) with the full scheme. Open a new PowerShell window and check that `pandoc --version` and `lualatex --version` work.
+
+```powershell
+winget install --source winget --exact --id JohnMacFarlane.Pandoc
+```
+
+For the CLI alone, install [Python for Windows](https://www.python.org/downloads/windows/) and use `py -3` in place of `python3` in the examples.
+
+For the desktop app, install [MSYS2](https://www.msys2.org/). From PowerShell in the project folder, start UCRT64 with access to the Windows tools.
+
+```powershell
+C:\msys64\msys2_shell.cmd -ucrt64 -here -use-full-path
+```
+
+Run `pacman -Syu` in UCRT64. If prompted to restart, reopen it with the same command and repeat the update. Install the desktop packages and launch with **UCRT64 Python** so the GTK bindings and Python match.
+
+```bash
+pacman -S --needed mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-python-gobject \
+  mingw-w64-ucrt-x86_64-gtk3 mingw-w64-ucrt-x86_64-librsvg
+python md2pdf_gui.py
+```
+
+### macOS
+
+Use [Homebrew](https://brew.sh/) for Python and Pandoc. For PDFs, install [MacTeX](https://formulae.brew.sh/cask/mactex-no-gui) and reopen Terminal.
+
+```bash
+brew install python pandoc
+brew install --cask mactex-no-gui
+```
+
+For the desktop app, install GTK and launch with Homebrew Python.
+
+```bash
+brew install pygobject3 gtk+3 librsvg
+"$(brew --prefix)/bin/python3" md2pdf_gui.py
+```
+
+### Smaller TeX installations
+
+If you use TinyTeX, the [platform checks](.github/workflows/platforms.yml) install these packages with `tlmgr`.
+
+```sh
+tlmgr update --self
+tlmgr install collection-luatex unicode-math fontspec lm lm-math dejavu libertine lato titlesec needspace fancyhdr lastpage truncate enumitem fvextra caption booktabs footnotehyper bookmark xurl microtype parskip upquote
+```
+
+The template uses Linux Libertine O and Lato, with DejaVu Serif and Sans as fallbacks. DejaVu Sans supplies symbols and DejaVu Sans Mono supplies code. The first PDF can take longer while LuaLaTeX builds its font cache.
 
 ## Command line
 
@@ -38,7 +108,7 @@ python3 md2pdf.py report.md --pdf-only --paper letter
 python3 md2pdf.py report.md --tex-only -o output/source
 ```
 
-The default command creates both PDF and TeX beside the source. Use `--force` to replace existing outputs. Compilation errors and missing glyphs stop conversion before the new files are published. Check overflow warnings before printing. TeX-only mode skips compilation.
+The default command creates both PDF and TeX beside the source. Use `--force` to replace existing outputs. Compilation errors and missing glyphs stop conversion before new files are published. Check overflow warnings before printing. TeX-only mode skips compilation.
 
 ## Document tips
 
@@ -50,11 +120,17 @@ Use trusted local documents. The converter disables shell escape, but TeX can st
 
 ## Tests
 
-```bash
-python3 -m unittest discover -s tests -v
-```
+[GitHub Actions](https://github.com/MISC-THU/md2pdf/actions/workflows/platforms.yml) runs the CLI and desktop tests on Ubuntu, Windows Server (MSYS2 UCRT64) and macOS (Apple Silicon). The tests convert synthetic documents and inspect real PDFs. They simulate the external viewer launch to check automatic opening, manual reopening and retry behavior.
 
-The tests use synthetic inputs and Poppler tools. Desktop tests require a display. To regenerate the plots, install NumPy and Matplotlib and run `python3 examples/plot.py`.
+For tests only, install Poppler (`pdfinfo`, `pdftotext` and `pdfimages`). Use the desktop Python and a graphical session for the GTK tests.
+
+| System | Install test tools | Run all tests |
+| --- | --- | --- |
+| Ubuntu | `sudo apt install poppler-utils` | `/usr/bin/python3 -m unittest discover -s tests -v` |
+| Windows UCRT64 | `pacman -S --needed mingw-w64-ucrt-x86_64-poppler` | `python -m unittest discover -s tests -v` |
+| macOS | `brew install poppler` | `"$(brew --prefix)/bin/python3" -m unittest discover -s tests -v` |
+
+On headless Ubuntu, install `xvfb` and `xauth` and prefix the test command with `xvfb-run -a`. NumPy and Matplotlib are only needed to regenerate the included plots with `python3 examples/plot.py`.
 
 ## License
 

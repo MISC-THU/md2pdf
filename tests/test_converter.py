@@ -1,12 +1,16 @@
 """End-to-end CLI checks. All inputs are synthetic and all outputs temporary."""
 
 import base64
+import errno
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+import md2pdf
 
 
 TESTS = Path(__file__).resolve().parent
@@ -26,7 +30,7 @@ class ConverterTests(unittest.TestCase):
 
     def cli(self, *args, success=True):
         p = subprocess.run([sys.executable, SCRIPT, self.source, *args],
-                           capture_output=True, text=True, cwd=TESTS.parent, timeout=120)
+                           capture_output=True, encoding="utf-8", cwd=TESTS.parent, timeout=180)
         self.assertEqual(p.returncode == 0, success, p.stdout + p.stderr)
         self.assertNotIn("Traceback", p.stderr)
         return p
@@ -45,9 +49,9 @@ class ConverterTests(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in out.iterdir()), [self.pdf.name, self.tex.name])
         pdf = out / self.pdf.name
         self.assertTrue(pdf.read_bytes().startswith(b"%PDF-"))
-        info = subprocess.check_output(["pdfinfo", pdf], text=True)
+        info = subprocess.check_output(["pdfinfo", pdf], encoding="utf-8")
         self.assertIn("612 x 792 pts", info)
-        text = subprocess.check_output(["pdftotext", pdf, "-"], text=True)
+        text = subprocess.check_output(["pdftotext", pdf, "-"], encoding="utf-8")
         for token in ("Readings", "50%", "ΔT", "σ", "x₀", "✓", "✗", "compatible",
                       "Replace the cable", "Keep the original sample", "Indicator",
                       "☐", "☑", "https://example.org/guide"):
@@ -74,15 +78,59 @@ class ConverterTests(unittest.TestCase):
         self.cli("--force", "--tex-only")
         self.assertIn("Workshop calibration log", self.tex.read_text(encoding="utf-8"))
 
-    def test_force_refuses_symlink_and_hardlink(self):
+    def test_force_refuses_symlink(self):
         original = self.source.read_bytes()
-        self.tex.symlink_to(self.source)
+        try:
+            self.tex.symlink_to(self.source)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 1314:
+                self.skipTest("Windows requires Developer Mode or permission to create symlinks")
+            raise
         self.cli("--force", success=False)
-        self.tex.unlink()
+        self.assertEqual(self.source.read_bytes(), original)
+
+    def test_force_refuses_hardlink(self):
+        original = self.source.read_bytes()
         self.pdf.hardlink_to(self.source)
         self.cli("--force", success=False)
         self.assertEqual(self.source.read_bytes(), original)
         self.assertFalse(self.tex.exists())
+
+    def test_unicode_filename_and_output_folder(self):
+        self.source = self.source.rename(self.work / "Résumé – Δ.md")
+        folder = self.work / "Données finales"
+        self.cli("-o", folder, "--pdf-only")
+        self.assertTrue((folder / "Résumé – Δ.pdf").read_bytes().startswith(b"%PDF-"))
+
+    def test_no_hardlink_support_never_overwrites(self):
+        for existing in (False, True):
+            staged = self.work / "staged"
+            staged.write_bytes(b"generated")
+            with patch("md2pdf.os.link", side_effect=OSError(errno.EPERM, "unsupported")):
+                if existing:
+                    self.pdf.write_bytes(b"original")
+                    with self.assertRaises(FileExistsError):
+                        md2pdf.publish(staged, self.pdf, force=False)
+                    self.assertEqual(self.pdf.read_bytes(), b"original")
+                else:
+                    md2pdf.publish(staged, self.pdf, force=False)
+                    self.assertEqual(self.pdf.read_bytes(), b"generated")
+
+    def test_windows_pandoc_executable(self):
+        with patch.object(md2pdf, "ROOT", self.work), patch.object(sys, "platform", "win32"):
+            path = self.work / ".tools/pypandoc/files/pandoc.exe"
+            path.parent.mkdir(parents=True)
+            path.touch(mode=0o755)
+            self.assertEqual(md2pdf.executable("pandoc"), path)
+
+    def test_locked_pdf_is_preserved(self):
+        self.pdf.write_bytes(b"previous")
+        staged = self.work / "staged.pdf"
+        staged.write_bytes(b"replacement")
+        with patch.object(Path, "replace", side_effect=PermissionError("locked")):
+            with self.assertRaisesRegex(PermissionError, "Close it"):
+                md2pdf.publish(staged, self.pdf, force=True)
+        self.assertEqual(self.pdf.read_bytes(), b"previous")
 
     def test_failed_compilation_preserves_previous_pair(self):
         self.tex.write_text("previous TeX")
@@ -109,7 +157,7 @@ class ConverterTests(unittest.TestCase):
                      r"\tag{1}", r"\tag{2}", "figures/displacement.png", "figures/phase.pdf"):
             self.assertIn(part, tex)
         self.assertEqual(tex.count(r"\caption{"), 2)
-        text = subprocess.check_output(["pdftotext", "-layout", self.pdf, "-"], text=True)
+        text = subprocess.check_output(["pdftotext", "-layout", self.pdf, "-"], encoding="utf-8")
         self.assertRegex(text, r"1\s*/\s*1\s*$")
         for token in ("Figure 1.", "Figure 2.", "(1)", "(2)", "Velocity (cm/s)"):
             self.assertEqual(text.count(token), 1, token)
@@ -123,7 +171,7 @@ class ConverterTests(unittest.TestCase):
         result = self.cli("--pdf-only")
         self.assertFalse(self.tex.exists())
         self.assertNotRegex(result.stderr, r"Overfull|undefined references|Rerun")
-        text = subprocess.check_output(["pdftotext", "-layout", self.pdf, "-"], text=True)
+        text = subprocess.check_output(["pdftotext", "-layout", self.pdf, "-"], encoding="utf-8")
         pages = text.strip().split("\f")
         self.assertGreater(len(pages), 1)
         self.assertEqual(text.count("Test-"), len(rows))
