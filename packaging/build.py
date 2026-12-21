@@ -65,16 +65,24 @@ Description: Markdown to PDF desktop converter
 
 
 def icon(windows):
-    import gi
-    gi.require_version("GdkPixbuf", "2.0")
-    from gi.repository import GdkPixbuf
-    small = GdkPixbuf.Pixbuf.new_from_file(str(ROOT / "md2pdf.svg"))
-    small.savev(str(BUILD / "md2pdf.png"), "png", [], [])
+    source = str(ROOT / "md2pdf.svg")
+    if windows:
+        import gi
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf
+
+        def render(size):
+            pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(source, size, size, True)
+            return bytes(pixbuf.save_to_bufferv("png", [], [])[1])
+    else:
+        from resvg_py import svg_to_bytes
+
+        def render(size):
+            return svg_to_bytes(svg_path=source, width=size, height=size)
+
+    (BUILD / "md2pdf.png").write_bytes(render(58))
     sizes = (16, 32, 48, 64, 128, 256) if windows else (16, 32, 64, 128, 256, 512, 1024)
-    pages = []
-    for size in sizes:
-        pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(ROOT / "md2pdf.svg"), size, size, True)
-        pages.append(bytes(pixbuf.save_to_bufferv("png", [], [])[1]))
+    pages = [render(size) for size in sizes]
     if windows:
         header = struct.pack("<HHH", 0, 1, len(pages))
         offset = 6 + 16 * len(pages)

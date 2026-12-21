@@ -86,6 +86,9 @@ def single_page_log(log: str) -> str | None:
 
 
 def compile_pdf(engine: Path, build: Path, cwd: Path, warn: Callable[[str], None]) -> None:
+    if sys.platform == "win32":
+        # Expand Windows short names before TeX interprets a tilde as a command.
+        build = build.resolve()
     env = os.environ.copy()
     env["max_print_line"] = "1000"
     local_tex = ROOT / ".tools/luatex/usr/share/texlive/texmf-dist"

@@ -55,7 +55,7 @@ jobs:
         run: |
           brew install python@3.14 pygobject3 gtk+3 librsvg poppler
           "$(brew --prefix)/bin/python3.14" -m venv --system-site-packages .venv
-          .venv/bin/python -m pip install pyinstaller==6.22.3
+          .venv/bin/python -m pip install pyinstaller==6.22.3 resvg-py==0.5.0
           .venv/bin/python packaging/build.py
 
       - name: Install prebuilt Intel Mac dependencies
@@ -70,7 +70,8 @@ jobs:
         if: runner.os == 'macOS' && runner.arch == 'X64'
         shell: micromamba-shell {0}
         run: |
-          python -m pip install pyinstaller==6.22.3
+          set -e
+          python -m pip install pyinstaller==6.22.3 resvg-py==0.5.0
           python packaging/build.py
           echo "MD2PDF_PDFTOTEXT=$(command -v pdftotext)" >> "$GITHUB_ENV"
 
